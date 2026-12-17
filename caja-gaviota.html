@@ -235,10 +235,10 @@ function renderAuth(mode){
  $("app").dataset.logged="no";
  $("app").innerHTML='<main class="auth"><div class="auth-inner">'+brand()+
  '<div class="welcome"><div class="eyebrow">EFECTIVO BAJO CONTROL</div><h1>La caja clara.<br><em>Entre los dos.</em></h1><p>Cada ingreso y gasto queda anotado, con el saldo compartido entre los socios.</p></div>'+
- '<div class="auth-card"><h2>'+(mode==="join"?"Unite a la caja":"Abrir caja de efectivo")+'</h2><p class="muted" style="margin-top:7px">'+(mode==="join"?"Te invitaron a compartir el registro de efectivo.":"Configurá cuánto dinero tenés hoy en el billar.")+'</p>'+
+ '<div class="auth-card"><h2>'+(mode==="join"?"Unite a la caja":"Abrir caja de efectivo")+'</h2><p class="muted" style="margin-top:7px">'+(mode==="join"?(cfg.role==="owner"?"Recuperá el acceso a tu caja de efectivo.":"Te invitaron a compartir el registro de efectivo."):"Configurá cuánto dinero tenés hoy en el billar.")+'</p>'+
  '<form id="auth-form"><label class="label" for="yourname">Tu nombre</label><input class="field" required minlength="2" maxlength="44" id="yourname" placeholder="Ej. Bernardo" autocomplete="name">'+
  (mode==="create"?'<label class="label" for="initial">Dinero disponible al empezar (ARS)</label><input class="field" id="initial" required inputmode="numeric" placeholder="Ej. 100000">':'')+
- '<div id="auth-error"></div><button class="btn main full mt" id="auth-submit">'+(mode==="join"?"Ingresar como socio":"Crear mi caja")+'</button></form>'+
+ '<div id="auth-error"></div><button class="btn main full mt" id="auth-submit">'+(mode==="join"?(cfg.role==="owner"?"Ingresar como administrador":"Ingresar como socio"):"Crear mi caja")+'</button></form>'+
  '<div class="warning"><strong>Modo temporal:</strong> usá la exportación CSV para hacer un respaldo frecuente. El almacenamiento gratuito no tiene garantía de disponibilidad.</div></div><div class="auth-footer">LA NUEVA GAVIOTA · MONTEROS, TUCUMÁN</div></div></main>';
  $("auth-form").addEventListener("submit",async e=>{
   e.preventDefault();const name=$("yourname").value.trim();if(name.length<2)return;
@@ -252,12 +252,12 @@ function renderAuth(mode){
     cfg.ownerId=await newRecord("owner",init);cfg.partnerId=await newRecord("partner",[]);
    }else{
     if(!cfg?.ownerId)throw Error("Falta el enlace de invitación.");
-    cfg.name=name;cfg.role="partner";
+    cfg.name=name;
    }
    saveConfig();history.replaceState(null,"",location.pathname);$("app").dataset.logged="yes";
    renderDashboard();await sync();syncTimer=setInterval(()=>{void sync(true)},9000);
    if(mode==="create")openModal("invitar");else notify("Ya estás conectado a la caja compartida.");
-  }catch(e){error("auth-error",e.message);btn.disabled=false;btn.textContent=mode==="join"?"Ingresar como socio":"Crear mi caja";}
+  }catch(e){error("auth-error",e.message);btn.disabled=false;btn.textContent=mode==="join"?(cfg.role==="owner"?"Ingresar como administrador":"Ingresar como socio"):"Crear mi caja";}
  });
 }
 function periodButtons(){return ['hoy','semana','mes','todo'].map(p=>'<button data-period="'+p+'" class="'+(p===period?'active':'')+'">'+({hoy:"Hoy",semana:"7 días",mes:"Este mes",todo:"Todo"}[p])+'</button>').join("")}
