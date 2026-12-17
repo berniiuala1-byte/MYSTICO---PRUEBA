@@ -39,9 +39,10 @@
 "use strict";
 const API="https://mantledb.sh/v2";
 const LS="gaviota_cash_temp_v2"; const SNAP="gaviota_cash_backup_v2_";
-let cfg=null, account={owner:null,partner:null},screen="inicio",period="mes",search="",loading=false,modalType=null,syncTimer=null,writing=false,inviting=false;
+let cfg=null, account={owner:null,partner:null},screen="inicio",period="todo",search="",loading=false,modalType=null,syncTimer=null,writing=false,inviting=false;
 const MAX_RECEIPTS=2, RECEIPT_BYTE_LIMIT=44000;
 let selectedReceipts=[],keptReceipts=[],tempImageURLs=[],modalImageURLs=[];
+let syncStatus="Sin sincronizar",syncClass="busy";
 const $=(id)=>document.getElementById(id);
 const clean=(s)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=(v)=>new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0}).format(v);
@@ -56,7 +57,7 @@ function icon(){return '<span class="mark"><svg viewBox="0 0 40 40" fill="none" 
 function brand(){return '<div class="brand">'+icon()+'<div><strong>LA NUEVA GAVIOTA</strong><small>CAJA COMPARTIDA</small></div></div>'}
 function notify(t){const n=$("toast");n.textContent=t;n.classList.add("show");setTimeout(()=>n.classList.remove("show"),3500)}
 function error(id,msg){const e=$(id);if(e)e.innerHTML=msg?'<div class="error" role="alert">'+clean(msg)+'</div>':""}
-function syncLabel(s,cls=""){const t=$("sync-label");if(t){t.className="sync "+cls;t.textContent=s}}
+function syncLabel(s,cls=""){syncStatus=s;syncClass=cls;const t=$("sync-label");if(t){t.className="sync "+cls;t.textContent=s}}
 function getHash(){const params=new URLSearchParams(location.hash.replace(/^#/,""));const c=params.get("c");if(!c)return null;const parts=c.split(".");if(parts.length!==3||parts.some(x=>!x)||parts[2].length<40)return null;return {ownerId:parts[0],partnerId:parts[1],ns:parts[0].split("/")[0],key:parts[2],role:params.get("r")==="p"?"partner":"owner"}}
 function shareLink(role){return location.origin+location.pathname+"#c="+cfg.ownerId+"."+cfg.partnerId+"."+cfg.key+"&r="+(role==="partner"?"p":"o")}
 function saveConfig(){localStorage.setItem(LS,JSON.stringify(cfg))}
@@ -218,9 +219,9 @@ function periodMoves(){return allMoves().filter(m=>datePass(m.day))}
 function totals(){const m=periodMoves();return {income:m.filter(x=>x.amount>0).reduce((a,x)=>a+x.amount,0),outcome:m.filter(x=>x.amount<0).reduce((a,x)=>a-x.amount,0)}}
 async function sync(silent=false){
  if(!cfg||writing||loading)return;
- loading=true;if(!silent)syncLabel("Sincronizando...","busy");
- try{const [owner,partner]=await Promise.all([getRecord("owner"),getRecord("partner")]);account={owner,partner};await saveSnapshot();if(!silent)syncLabel("Sincronizada");if($("app").dataset.logged==="yes")renderDashboard()}
- catch(e){const recovered=account.owner&&account.partner?false:await loadSnapshot();if(recovered)renderDashboard();syncLabel(recovered?"Sin conexión · último respaldo":"Sin conexión","failed");if(!silent)notify("No se pudo sincronizar. "+e.message)}
+ loading=true;if(!silent||!account.owner||!account.partner)syncLabel("Sincronizando...","busy");
+ try{const [owner,partner]=await Promise.all([getRecord("owner"),getRecord("partner")]);account={owner,partner};await saveSnapshot();syncLabel("Sincronizada");if($("app").dataset.logged==="yes")renderDashboard()}
+ catch(e){const recovered=account.owner&&account.partner?false:await loadSnapshot();if(recovered)renderDashboard();syncLabel((recovered||account.owner&&account.partner)?"Sin conexión · últimos datos disponibles":"Sin conexión · datos no disponibles","failed");if(!silent)notify("No se pudo sincronizar. "+e.message)}
  finally{loading=false}
 }
 function setup(){
@@ -235,7 +236,7 @@ function renderAuth(mode){
  $("app").dataset.logged="no";
  $("app").innerHTML='<main class="auth"><div class="auth-inner">'+brand()+
  '<div class="welcome"><div class="eyebrow">EFECTIVO BAJO CONTROL</div><h1>La caja clara.<br><em>Entre los dos.</em></h1><p>Cada ingreso y gasto queda anotado, con el saldo compartido entre los socios.</p></div>'+
- '<div class="auth-card"><h2>'+(mode==="join"?"Unite a la caja":"Abrir caja de efectivo")+'</h2><p class="muted" style="margin-top:7px">'+(mode==="join"?(cfg.role==="owner"?"Recuperá el acceso a tu caja de efectivo.":"Te invitaron a compartir el registro de efectivo."):"Configurá cuánto dinero tenés hoy en el billar.")+'</p>'+
+ '<div class="auth-card"><h2>'+(mode==="join"?"Unite a la caja":"Abrir caja de efectivo")+'</h2><p class="muted" style="margin-top:7px">'+(mode==="join"?(cfg.role==="owner"?"Recuperá el acceso a tu caja de efectivo.":"Te invitaron a compartir el registro de efectivo."):"Si ya tenías una caja, usá tu enlace privado original; no crees otra. Este formulario es solo para una caja nueva.")+'</p>'+
  '<form id="auth-form"><label class="label" for="yourname">Tu nombre</label><input class="field" required minlength="2" maxlength="44" id="yourname" placeholder="Ej. Bernardo" autocomplete="name">'+
  (mode==="create"?'<label class="label" for="initial">Dinero disponible al empezar (ARS)</label><input class="field" id="initial" required inputmode="numeric" placeholder="Ej. 100000">':'')+
  '<div id="auth-error"></div><button class="btn main full mt" id="auth-submit">'+(mode==="join"?(cfg.role==="owner"?"Ingresar como administrador":"Ingresar como socio"):"Crear mi caja")+'</button></form>'+
@@ -272,12 +273,12 @@ function renderDashboard(){
  if(!cfg)return;
  const vals=totals(),movements=periodMoves(),filtered=movements.filter(m=>(m.category+" "+m.description+" "+m.author).toLowerCase().includes(search.toLowerCase()));
  $("app").innerHTML='<header class="header">'+brand()+'<div class="rightnav"><div class="who"><b>'+clean(cfg.name)+'</b>'+(cfg.role==="owner"?"Administrador":"Socio")+'</div><button class="round" id="refresh" title="Actualizar saldo">↻</button></div></header>'+
- '<main class="page"><div class="page-head"><div><div class="eyebrow">LA NUEVA GAVIOTA · CAJA</div><h1>'+(screen==="inicio"?"Resumen de efectivo":"Historial de movimientos")+'</h1><p><span id="sync-label" class="sync"><span class="dot"></span>Sincronizada</span> · '+clean(new Date().toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"long",year:"numeric"}))+'</p></div><div class="actions">'+(cfg.role==="owner"?'<button class="btn" id="addmoney">＋ Agregar dinero</button>':'')+'<button class="btn main" id="addexpense">− Registrar gasto</button></div></div>'+
+ '<main class="page"><div class="page-head"><div><div class="eyebrow">LA NUEVA GAVIOTA · CAJA</div><h1>'+(screen==="inicio"?"Resumen de efectivo":"Historial de movimientos")+'</h1><p><span id="sync-label" class="sync '+clean(syncClass)+'">'+clean(syncStatus)+'</span> · '+clean(new Date().toLocaleDateString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"numeric",month:"long",year:"numeric"}))+'</p></div><div class="actions">'+(cfg.role==="owner"?'<button class="btn" id="addmoney">＋ Agregar dinero</button>':'')+'<button class="btn main" id="addexpense">− Registrar gasto</button></div></div>'+
  (screen==="inicio"?'<section class="balance-grid"><div class="balance"><div class="balance-top"><span>EFECTIVO DISPONIBLE</span><span>◉</span></div><div class="balance-amt">'+money(balance())+'</div><div class="balance-foot"><span><span class="dot"></span>Saldo compartido</span><span>ARS · Pesos argentinos</span></div></div><div class="mini-cards"><div class="mini"><div class="mini-title">Ingresos <span class="green">↗</span></div><strong>'+money(vals.income)+'</strong><small>En el período elegido</small></div><div class="mini"><div class="mini-title">Gastos <span class="red">↘</span></div><strong>'+money(vals.outcome)+'</strong><small>En el período elegido</small></div></div></section>'+
  '<div class="tabbar"><h2>Actividad de la caja</h2><div class="period">'+periodButtons()+'</div></div><section class="two"><div class="card"><h3>Balance del período</h3><div class="sumrow"><span>Ingresos</span><strong class="green">'+money(vals.income)+'</strong></div><div class="sumrow"><span>Gastos</span><strong class="red">−'+money(vals.outcome)+'</strong></div><div class="sumrow"><span>Variación neta</span><strong>'+money(vals.income-vals.outcome)+'</strong></div></div><div class="card"><h3>Acceso compartido</h3><div class="person"><span class="avatar">A</span>Administrador <span>●</span></div><div class="person"><span class="avatar">S</span>Socio <span>●</span></div>'+(cfg.role==="owner"?'<button class="btn smallbtn" id="invite" style="margin-top:8px">↗ Copiar invitación</button>':'<p class="muted">Podés registrar los gastos desde tu celular.</p>')+'</div></section>'+
  '<div class="section-title"><div><h2>Últimos movimientos</h2><p>Todo lo que entra y sale del billar</p></div><button class="btn text" id="more">Ver todos →</button></div><section class="list">'+(movements.length?movements.slice(0,7).map(moveHTML).join(""):'<div class="no-data">Todavía no hay movimientos en este período.</div>')+'</section>':
  '<div class="toolbar"><input class="field" id="search" value="'+clean(search)+'" placeholder="Buscar gastos, concepto o persona..."><button id="export" class="btn">⇩ Exportar CSV</button></div>'+
- '<div class="tabbar"><h2>'+filtered.length+' movimientos</h2><div class="period">'+periodButtons()+'</div></div><section class="list">'+(filtered.length?filtered.map(moveHTML).join(""):'<div class="no-data">No hay movimientos en este período.</div>')+'</section>')+
+ '<div class="tabbar"><h2>'+filtered.length+' de '+allMoves().length+' movimientos</h2><div class="period">'+periodButtons()+'</div></div><section class="list">'+(filtered.length?filtered.map(moveHTML).join(""):'<div class="no-data">No hay movimientos en este período.</div>')+'</section>')+
  '<div class="bottompanel"><button class="btn smallbtn" id="toggleview">'+(screen==="inicio"?"Historial completo":"Volver al resumen")+'</button><button class="btn smallbtn" id="backup">⇩ Descargar respaldo</button>'+(cfg.role==="owner"?'<button class="btn smallbtn" id="invite2">Compartir con socio</button><button class="btn smallbtn danger-btn" id="resetbox">Vaciar caja</button>':'')+'</div>'+
  '<div class="footer">Registro temporal independiente del sistema BILLAR POS.<br>No sustituye un cierre de caja auditado. Guardá respaldos frecuentes.</div></main>';
  $("refresh").onclick=()=>sync();
@@ -289,8 +290,8 @@ function renderDashboard(){
  document.querySelectorAll("[data-receipts]").forEach(button=>button.onclick=()=>openModal("comprobantes",findMovement(button.dataset.receipts)));
  document.querySelectorAll("[data-edit]").forEach(button=>button.onclick=()=>openModal("editar",findMovement(button.dataset.edit)));
  document.querySelectorAll("[data-delete]").forEach(button=>button.onclick=()=>openModal("eliminar",findMovement(button.dataset.delete)));
- if($("more"))$("more").onclick=()=>{screen="movimientos";renderDashboard()};
- $("toggleview").onclick=()=>{screen=screen==="inicio"?"movimientos":"inicio";renderDashboard()};
+ if($("more"))$("more").onclick=()=>{screen="movimientos";period="todo";search="";renderDashboard()};
+ $("toggleview").onclick=()=>{screen=screen==="inicio"?"movimientos":"inicio";if(screen==="movimientos"){period="todo";search=""}renderDashboard()};
  $("backup").onclick=()=>exportFile("json");
  if($("export"))$("export").onclick=()=>exportFile("csv");
  if($("search"))$("search").oninput=(e)=>{const position=e.target.selectionStart;search=e.target.value;renderDashboard();$("search")?.focus();$("search")?.setSelectionRange(position,position)};
